@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jano González · Desarrollador</title>
+<meta name="description" content="Jano González — Desarrollador junior. C, Java, Python y desarrollo web. Estudiante de Ingeniería de Computadores en la UPM.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0d1117; --bg2:#161b22; --line:#2a313c; --txt:#e6edf3; --mut:#8b949e;
+  --acc:#3ddc97; --acc2:#58a6ff; --warn:#f0b429;
+  --mono:'JetBrains Mono',monospace; --sans:'Inter',system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--txt);font-family:var(--sans);line-height:1.6;overflow-x:hidden}
+a{color:inherit;text-decoration:none}
+.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+
+/* nav */
+nav{position:sticky;top:0;z-index:10;background:rgba(13,17,23,.85);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;justify-content:space-between;align-items:center;height:60px}
+.logo{font-family:var(--mono);font-weight:800;font-size:1.05rem}
+.logo span{color:var(--acc)}
+nav ul{display:flex;gap:26px;list-style:none;font-family:var(--mono);font-size:.85rem;color:var(--mut)}
+nav ul a:hover{color:var(--acc)}
+
+/* hero */
+.hero{padding:90px 0 70px;display:grid;grid-template-columns:1.15fr .85fr;gap:50px;align-items:center}
+.tag{font-family:var(--mono);color:var(--acc);font-size:.9rem;margin-bottom:14px}
+h1{font-family:var(--mono);font-size:clamp(2.2rem,5vw,3.5rem);line-height:1.08;font-weight:800;letter-spacing:-.02em}
+h1 em{font-style:normal;color:var(--acc)}
+.hero p.lead{color:var(--mut);font-size:1.1rem;margin:22px 0 30px;max-width:520px}
+.btns{display:flex;gap:14px;flex-wrap:wrap}
+.btn{font-family:var(--mono);font-size:.9rem;font-weight:600;padding:12px 22px;border-radius:8px;border:1px solid var(--acc);transition:.2s}
+.btn.pri{background:var(--acc);color:#06120c}
+.btn.pri:hover{box-shadow:0 0 0 4px rgba(61,220,151,.2)}
+.btn.sec{color:var(--acc)}
+.btn.sec:hover{background:rgba(61,220,151,.08)}
+.avail{display:inline-flex;align-items:center;gap:8px;margin-top:26px;font-size:.88rem;color:var(--mut)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 0 rgba(61,220,151,.6);animation:pulse 2s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 10px rgba(61,220,151,0)}100%{box-shadow:0 0 0 0 rgba(61,220,151,0)}}
+
+/* terminal */
+.term{background:var(--bg2);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-family:var(--mono);font-size:.84rem;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.term-bar{display:flex;gap:7px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.term-bar i{width:11px;height:11px;border-radius:50%;background:#3a414c}
+.term-bar i:nth-child(1){background:#ff5f56}.term-bar i:nth-child(2){background:#ffbd2e}.term-bar i:nth-child(3){background:#27c93f}
+.term pre{padding:18px 20px;line-height:1.75;white-space:pre-wrap}
+.k{color:#ff7b72}.s{color:#a5d6ff}.c{color:var(--mut)}.f{color:#d2a8ff}.n{color:var(--acc)}
+.cursor{display:inline-block;width:8px;height:1em;background:var(--acc);vertical-align:-2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* sections */
+section{padding:70px 0;border-top:1px solid var(--line)}
+.sec-title{font-family:var(--mono);font-size:1.5rem;font-weight:800;margin-bottom:34px}
+.sec-title span{color:var(--acc)}
+.about{display:grid;grid-template-columns:1.3fr 1fr;gap:40px}
+.about p{color:var(--mut);margin-bottom:14px}
+.about p strong{color:var(--txt);font-weight:600}
+.facts{list-style:none;border:1px solid var(--line);border-radius:12px;padding:6px 20px;background:var(--bg2)}
+.facts li{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);font-size:.92rem}
+.facts li:last-child{border:none}
+.facts b{font-family:var(--mono);font-weight:400;color:var(--mut);font-size:.82rem}
+
+/* skills */
+.skills{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px}
+.skill{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:22px;transition:.2s}
+.skill:hover{border-color:var(--acc);transform:translateY(-3px)}
+.skill h3{font-family:var(--mono);font-size:1rem;margin-bottom:12px;color:var(--acc2)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font-family:var(--mono);font-size:.78rem;padding:5px 11px;border-radius:20px;background:rgba(88,166,255,.1);color:#b6d6ff;border:1px solid rgba(88,166,255,.25)}
+
+/* projects */
+.projects{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:22px}
+.proj{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:26px;display:flex;flex-direction:column;transition:.2s}
+.proj:hover{border-color:var(--acc);transform:translateY(-4px)}
+.proj-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.proj-type{font-family:var(--mono);font-size:.74rem;color:var(--acc);text-transform:uppercase;letter-spacing:.08em}
+.badge{font-family:var(--mono);font-size:.7rem;padding:3px 9px;border-radius:20px;border:1px solid var(--warn);color:var(--warn)}
+.badge.ok{border-color:var(--acc);color:var(--acc)}
+.proj h3{font-size:1.2rem;margin-bottom:10px}
+.proj p{color:var(--mut);font-size:.93rem;flex:1;margin-bottom:18px}
+.proj .chips .chip{background:rgba(61,220,151,.08);color:#a7f0cf;border-color:rgba(61,220,151,.25)}
+.proj-link{margin-top:16px;font-family:var(--mono);font-size:.84rem;color:var(--acc2)}
+.proj-link:hover{text-decoration:underline}
+
+/* timeline */
+.tl{border-left:2px solid var(--line);padding-left:26px;display:grid;gap:30px}
+.tl-item{position:relative}
+.tl-item::before{content:"";position:absolute;left:-33px;top:6px;width:12px;height:12px;border-radius:50%;background:var(--bg);border:2px solid var(--acc)}
+.tl-date{font-family:var(--mono);font-size:.8rem;color:var(--acc)}
+.tl-item h3{font-size:1.08rem;margin:2px 0 4px}
+.tl-item p{color:var(--mut);font-size:.93rem}
+
+/* contact */
+.contact{text-align:center}
+.contact h2{font-family:var(--mono);font-size:clamp(1.7rem,4vw,2.5rem);font-weight:800;margin-bottom:14px}
+.contact p{color:var(--mut);max-width:520px;margin:0 auto 30px}
+.contact .btns{justify-content:center}
+footer{padding:30px 0;text-align:center;color:var(--mut);font-family:var(--mono);font-size:.78rem;border-top:1px solid var(--line)}
+
+.reveal{opacity:0;transform:translateY(18px);transition:opacity .6s,transform .6s}
+.reveal.in{opacity:1;transform:none}
+
+@media(max-width:820px){
+  .hero,.about{grid-template-columns:1fr}
+  .hero{padding:60px 0 50px}
+  nav ul{display:none}
+}
+</style>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <a href="#" class="logo">jano<span>.dev</span></a>
+  <ul>
+    <li><a href="#sobre-mi">sobre_mí</a></li>
+    <li><a href="#stack">stack</a></li>
+    <li><a href="#proyectos">proyectos</a></li>
+    <li><a href="#contacto">contacto</a></li>
+  </ul>
+</div></nav>
+
+<header class="wrap hero">
+  <div>
+    <div class="tag">// Hola, soy</div>
+    <h1>Jano<br>González.<br><em>Desarrollador junior.</em></h1>
+    <p class="lead">Estudiante de Ingeniería de Computadores en la UPM. Programo en C, Java y Python, y diseño y entrego webs a medida para negocios reales.</p>
+    <div class="btns">
+      <a class="btn pri" href="#proyectos">Ver proyectos</a>
+      <a class="btn sec" href="cv.pdf" target="_blank" rel="noopener">Descargar CV</a>
+    </div>
+    <div class="avail"><span class="dot"></span>Disponible para teletrabajo · prácticas o media jornada</div>
+  </div>
+
+  <div class="term" aria-hidden="true">
+    <div class="term-bar"><i></i><i></i><i></i></div>
+<pre><span class="c"># jano.py</span>
+<span class="k">class</span> <span class="f">Desarrollador</span>:
+    nombre   = <span class="s">"Jano González"</span>
+    estudios = <span class="s">"Ing. Computadores · UPM"</span>
+    lenguajes = [<span class="s">"C"</span>, <span class="s">"Java"</span>, <span class="s">"Python"</span>, <span class="s">"JS"</span>]
+    remoto   = <span class="n">True</span>
+
+    <span class="k">def</span> <span class="f">contratar</span>(self):
+        <span class="k">return</span> <span class="s">"buena decisión ✓"</span>
+
+<span class="c">&gt;&gt;&gt;</span> <span class="cursor"></span></pre>
+  </div>
+</header>
+
+<section id="sobre-mi"><div class="wrap">
+  <h2 class="sec-title"><span>01.</span> Sobre mí</h2>
+  <div class="about reveal">
+    <div>
+      <p>Estudio <strong>segundo de Ingeniería de Computadores</strong> en la ETSI de Sistemas Informáticos de la Universidad Politécnica de Madrid. Allí trabajo a diario con <strong>C a bajo nivel, Java orientado a objetos y algoritmia</strong>.</p>
+      <p>Además de estudiar, <strong>desarrollo webs a medida para negocios locales</strong>: hablo con el cliente, preparo la propuesta, diseño, programo y entrego. Eso me ha enseñado a cumplir plazos, a traducir lo que pide alguien no técnico a código y a mejorar el trabajo con su feedback.</p>
+      <p>Busco mi primera oportunidad como desarrollador en <strong>remoto</strong>, en un equipo donde aprender rápido y aportar desde el primer día.</p>
+    </div>
+    <ul class="facts">
+      <li><b>ubicación</b><span>Madrid, España</span></li>
+      <li><b>formación</b><span>Grado Ing. Computadores (UPM)</span></li>
+      <li><b>modalidad</b><span>Remoto / híbrido</span></li>
+      <li><b>idiomas</b><span>Español nativo · Inglés B2</span></li>
+      <li><b>disponibilidad</b><span>Inmediata</span></li>
+    </ul>
+  </div>
+</div></section>
+
+<section id="stack"><div class="wrap">
+  <h2 class="sec-title"><span>02.</span> Stack</h2>
+  <div class="skills">
+    <div class="skill reveal"><h3>Lenguajes</h3><div class="chips"><span class="chip">C</span><span class="chip">Java</span><span class="chip">Python</span><span class="chip">JavaScript</span></div></div>
+    <div class="skill reveal"><h3>Web</h3><div class="chips"><span class="chip">HTML5</span><span class="chip">CSS3</span><span class="chip">Responsive</span><span class="chip">Vanilla JS</span></div></div>
+    <div class="skill reveal"><h3>Herramientas</h3><div class="chips"><span class="chip">Git</span><span class="chip">GitLab</span><span class="chip">Maven</span><span class="chip">Linux</span></div></div>
+    <div class="skill reveal"><h3>Fundamentos</h3><div class="chips"><span class="chip">POO</span><span class="chip">Estructuras de datos</span><span class="chip">Algoritmia</span><span class="chip">Arq. de computadores</span></div></div>
+  </div>
+</div></section>
+
+<section id="proyectos"><div class="wrap">
+  <h2 class="sec-title"><span>03.</span> Proyectos</h2>
+  <div class="projects">
+
+    <article class="proj reveal">
+      <div class="proj-top"><span class="proj-type">Cliente real</span><span class="badge">En desarrollo</span></div>
+      <h3>Tienda online · J&amp;R Móvil Rivas</h3>
+      <p>Rediseño completo de la tienda de accesorios de un negocio de telefonía en Rivas-Vaciamadrid: catálogo de productos, envío a domicilio, pago con tarjeta y recogida en tienda. Una web pensada para vender, no solo para estar.</p>
+      <div class="chips"><span class="chip">HTML</span><span class="chip">CSS</span><span class="chip">JavaScript</span><span class="chip">E-commerce</span></div>
+    </article>
+
+    <article class="proj reveal">
+      <div class="proj-top"><span class="proj-type">Universidad · Equipo</span><span class="badge">En curso</span></div>
+      <h3>Parque de Atracciones</h3>
+      <p>Aplicación de gestión desarrollada en equipo para Programación Orientada a Objetos. Entregas iterativas, diseño de clases y trabajo colaborativo con control de versiones.</p>
+      <div class="chips"><span class="chip">Java 21</span><span class="chip">Maven</span><span class="chip">Git</span><span class="chip">POO</span></div>
+    </article>
+
+    <article class="proj reveal">
+      <div class="proj-top"><span class="proj-type">Componente web</span><span class="badge ok">Hecho</span></div>
+      <h3>Calculadora de financiación</h3>
+      <p>Simulador de préstamos con amortización francesa: cuota mensual, intereses totales y cuadro de amortización, integrado en webs de clientes.</p>
+      <div class="chips"><span class="chip">JavaScript</span><span class="chip">Lógica financiera</span><span class="chip">UI</span></div>
+    </article>
+
+    <article class="proj reveal">
+      <div class="proj-top"><span class="proj-type">Componente web</span><span class="badge ok">Hecho</span></div>
+      <h3>Catálogo filtrable de vehículos</h3>
+      <p>Catálogo interactivo con filtros en tiempo real e ilustraciones SVG en línea, sin librerías externas: ligero, rápido y fácil de mantener.</p>
+      <div class="chips"><span class="chip">JavaScript</span><span class="chip">SVG</span><span class="chip">CSS</span></div>
+    </article>
+
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <h2 class="sec-title"><span>04.</span> Trayectoria</h2>
+  <div class="tl">
+    <div class="tl-item reveal"><div class="tl-date">2026 — actualidad</div><h3>Desarrollador web freelance</h3><p>Webs a medida para negocios locales, de la propuesta a la entrega.</p></div>
+    <div class="tl-item reveal"><div class="tl-date">2024 — actualidad</div><h3>Grado en Ingeniería de Computadores · UPM</h3><p>ETSI de Sistemas Informáticos. C, Java, Python, algoritmia y arquitectura de computadores.</p></div>
+    <div class="tl-item reveal"><div class="tl-date">Verano 2026</div><h3>Control de acceso · Jubel</h3><p>Eventos con gran volumen de público: responsabilidad, coordinación y trabajo bajo presión.</p></div>
+  </div>
+</div></section>
+
+<section id="contacto" class="contact"><div class="wrap">
+  <h2>¿Hablamos?</h2>
+  <p>Si buscas un desarrollador junior con ganas, buena base técnica y experiencia con clientes reales, escríbeme.</p>
+  <div class="btns">
+    <a class="btn pri" href="mailto:janoaligonzalez@gmail.com">janoaligonzalez@gmail.com</a>
+    <a class="btn sec" href="https://github.com/JanoAli" target="_blank" rel="noopener">GitHub</a>
+  </div>
+</div></section>
+
+<footer>© 2026 Jano González · Hecho a mano con HTML, CSS y JS</footer>
+
+<script>
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.12});
+document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+</script>
+</body>
+</html>
