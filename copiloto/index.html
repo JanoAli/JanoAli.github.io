@@ -79,6 +79,8 @@ body.driving #top{display:none}
 <style>
 #sheet{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--p1);border-top:1px solid var(--line);border-radius:18px 18px 0 0;box-shadow:0 -8px 30px #0009;max-height:62vh;display:flex;flex-direction:column;padding-bottom:var(--sb)}
 #sheet.min{max-height:none}
+#sheet.mid{max-height:40vh}
+#sheet.mid .panels{padding-top:0}
 #sheet.min .panels{display:none}
 .grab{height:22px;display:grid;place-items:center;cursor:pointer;border:0;background:none;width:100%;min-height:22px;padding:0}
 .grab::before{content:"";width:44px;height:5px;border-radius:3px;background:#46505c}
@@ -98,7 +100,9 @@ body.driving #sheet{display:none}
 .hint{color:var(--mute);font-size:14px}
 .pts{list-style:none;margin:6px 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
 .pts li{display:flex;align-items:center;gap:6px;background:var(--p2);border:1px solid var(--line);border-radius:999px;padding:2px 2px 2px 10px;font-size:14px}
-.pts li b{font-family:var(--fc)}
+.pts li b{font-family:var(--fc);display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--blue);color:#fff}
+.pts li.me{padding-right:12px}
+.pts li:last-child:not(.me) b{background:var(--red)}
 .pts li button{min-height:34px;width:34px;padding:0;border-radius:50%;background:transparent;border:0;color:var(--mute)}
 .file input{display:none}
 .sv{display:flex;gap:6px}.sv .ld{flex:1}.sv .del{flex:none;color:#ff9b9e}
@@ -132,6 +136,15 @@ body.driving #sheet{display:none}
 .prof{margin:10px 0 4px;background:var(--bg);border-radius:12px;padding:8px 10px}
 .prof svg{display:block;width:100%;height:110px}
 .prow{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font:600 14px var(--fc);color:var(--mute)}
+.alts{display:grid;gap:6px;margin:8px 0}
+.alts button{display:block;text-align:left;white-space:normal;padding:8px 12px;min-height:52px;font-weight:500}
+.alts button b{display:block;font:700 20px/1.1 var(--fc)}
+.alts button span{font-size:14px;color:var(--mute)}
+.alts button em{color:#f5a524;font-style:normal;font-weight:600}
+.alts button[aria-pressed=true]{border-color:var(--blue);background:#1b2a47}
+.altchip{min-height:0;padding:4px 9px;border-radius:9px;background:#27303b;border:2px solid #7f8da0;color:#e6ebf0;font:600 14px/1.2 var(--fc);box-shadow:0 2px 8px #0009;white-space:nowrap}
+.altchip b{font-weight:800}
+.altchip.on{background:var(--blue);border-color:#fff;color:#fff}
 .warn{background:#3a2a10;border:1px solid #6b4a12;border-radius:10px;padding:10px 12px;font-size:14px}
 </style>
     <div class="panel" data-panel="ruta">
@@ -139,9 +152,10 @@ body.driving #sheet{display:none}
       <div class="search"><input id="q" type="search" placeholder="Destino: pueblo, puerto, carretera…" enterkeyhint="search" autocomplete="off"><button id="bQ">Buscar</button></div>
       <ul id="qRes" class="res"></ul>
       <label class="chk"><input type="checkbox" id="fromMe" checked> Salir desde mi ubicación</label>
-      <p class="hint">Toca el mapa para añadir paradas: la ruta pasará por ellas, así eliges las carreteras con curvas que quieras.</p>
+      <p class="hint">Toca el mapa para poner puntos A → B → C: la ruta se une sola por las carreteras. Arrastra un punto para moverlo. Con un destino, te propone varias rutas para elegir.</p>
       <ol id="pts" class="pts"></ol>
-      <div class="row"><button id="bCalc" class="primary">Calcular ruta</button><label class="btn file">Importar GPX<input type="file" id="fGpx" accept=".gpx,application/gpx+xml,application/xml,text/xml"></label><button id="bClear">Borrar</button></div>
+      <button id="bUndo" hidden style="min-height:38px">Quitar el último punto</button>
+      <div class="row"><button id="bCalc" class="primary">Ver ruta entera</button><label class="btn file">Importar GPX<input type="file" id="fGpx" accept=".gpx,application/gpx+xml,application/xml,text/xml"></label><button id="bClear">Borrar</button></div>
       <div id="sum" class="sum" hidden></div>
     </div>
 
@@ -758,7 +772,7 @@ let map = null;
 const FC = () => ({ type: 'FeatureCollection', features: [] });
 const PT = (lo, la, p = {}) => ({ type: 'Feature', properties: p, geometry: { type: 'Point', coordinates: [lo, la] } });
 const M = {
-  ok: false, follow: true, wps: [], badges: [], meMk: null, last: null, curves: new Map(), pop: null,
+  ok: false, follow: true, wps: [], badges: [], altMk: [], altData: null, meMk: null, last: null, curves: new Map(), pop: null,
   init() {
     const fail = t => { const m = $('#map'); m.classList.add('nomap'); m.innerHTML = `<p>${t} La voz y las notas funcionan igual.</p>`; map = null; };
     if (!window.maplibregl) return fail('El mapa no ha cargado (¿sin conexión?).');
@@ -770,7 +784,7 @@ const M = {
       demH: { type: 'raster-dem', tiles: DEM, encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Relieve: Terrain Tiles' },
       demT: { type: 'raster-dem', tiles: DEM, encoding: 'terrarium', tileSize: 256, maxzoom: 14 }
     };
-    for (const k of ['route', 'ahead', 'curves', 'apex', 'trace', 'acc', 'meta']) src[k] = { type: 'geojson', data: FC() };
+    for (const k of ['alts', 'route', 'ahead', 'curves', 'apex', 'trace', 'acc', 'meta']) src[k] = { type: 'geojson', data: FC() };
     const W = (a, b) => ['interpolate', ['linear'], ['zoom'], 8, a, 17, b];
     const layers = [
       { id: 'osm', type: 'raster', source: 'osm', layout: { visibility: S.topo ? 'none' : 'visible' } },
@@ -778,6 +792,7 @@ const M = {
       { id: 'hill', type: 'hillshade', source: 'demH', paint: { 'hillshade-exaggeration': 0.55, 'hillshade-shadow-color': '#16202a', 'hillshade-accent-color': '#2a3846' } },
       { id: 'acc', type: 'fill', source: 'acc', paint: { 'fill-color': '#2f6fe4', 'fill-opacity': 0.14 } },
       { id: 'trace', type: 'line', source: 'trace', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'col'], 'line-width': W(3, 7) } },
+      { id: 'alts', type: 'line', source: 'alts', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#7f8da0', 'line-width': W(4, 11), 'line-opacity': 0.9 } },
       { id: 'route-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0b1a33', 'line-width': W(5, 16), 'line-opacity': 0.85 } },
       { id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#4c8dff', 'line-width': W(2.5, 9) } },
       { id: 'ahead', type: 'line', source: 'ahead', layout: { 'line-join': 'round' }, paint: { 'line-color': '#9cc0ff', 'line-width': W(3, 10), 'line-dasharray': [1.4, 1] } },
@@ -788,7 +803,7 @@ const M = {
     try { map = new maplibregl.Map({ container: 'map', style: { version: 8, sources: src, layers }, center: [v.c[1], v.c[0]], zoom: v.z, pitch: v.p || 0, bearing: v.b || 0, maxPitch: 78, attributionControl: { compact: true } }); }
     catch { return fail('Este móvil no puede dibujar el mapa.'); }
     map.on('error', () => { });
-    map.on('load', () => { this.ok = true; this.relief(false); this.dark(!!(DR && DR.on)); if (A) this.route(A, this.pendFit); this.pendFit = false; this.pts(pts); if (this.last) this.me(this.last); });
+    map.on('load', () => { this.ok = true; this.relief(false); this.dark(!!(DR && DR.on)); if (this.altData) this.alts(...this.altData); if (A) this.route(A, false); if (A && this.pendFit) this.fitA(A); this.pendFit = false; this.pts(pts, $('#fromMe').checked ? 1 : 0, schedCalc); if (this.last) this.me(this.last); });
     map.on('click', e => this.click(e));
     map.on('dragstart', () => { if (!(DR && DR.on)) this.setFollow(false); });
     map.on('moveend', () => { const c = map.getCenter(); store.set('vista', { c: [c.lat, c.lng], z: map.getZoom(), p: map.getPitch(), b: map.getBearing() }); this.badgesUpdate(); });
@@ -838,9 +853,56 @@ const M = {
     if (!map) return;
     let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
     for (const [lo, la] of line) { a = Math.min(a, lo); b = Math.min(b, la); c = Math.max(c, lo); d = Math.max(d, la); }
-    map.fitBounds([[a, b], [c, d]], { padding: { top: 90, bottom: Math.round(innerHeight * 0.45), left: 30, right: 64 }, duration: 0, maxZoom: 16 });
+    const sh = $('#sheet'), H = map.getContainer().clientHeight;
+    const bottom = document.body.classList.contains('driving') ? 30 : Math.min(H * 0.6, sh.getBoundingClientRect().height + 16);
+    const pad = { top: 96, bottom, left: 22, right: 70 }, W = map.getContainer().clientWidth;
+    const cam = map.cameraForBounds([[a, b], [c, d]], { padding: pad, bearing: 0, maxZoom: 16 });
+    if (!cam) return;
+    const tilt = S.relief3d ? 45 : 0;
+    map.jumpTo({ center: cam.center, zoom: cam.zoom, bearing: 0, pitch: tilt });
+    if (!tilt) return;
+    // con el mapa inclinado, ajusta zoom y centro mirando dónde cae de verdad la ruta en pantalla
+    const st = Math.max(1, Math.floor(line.length / 160)), aw = W - pad.left - pad.right, ah = H - pad.top - pad.bottom;
+    for (let it = 0; it < 3; it++) {
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (let i = 0; i < line.length; i += st) { const q = map.project(line[i]); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+      const k = Math.min(aw / Math.max(1, x1 - x0), ah / Math.max(1, y1 - y0));
+      const ctr = map.unproject([W / 2 + ((x0 + x1) / 2 - (pad.left + aw / 2)), H / 2 + ((y0 + y1) / 2 - (pad.top + ah / 2))]);
+      map.jumpTo({ center: ctr, zoom: Math.min(16, map.getZoom() + Math.log2(k) * 0.92) });
+    }
   },
-  view(lat, lon, z) { map && map.easeTo({ center: [lon, lat], zoom: z || map.getZoom(), duration: 600 }); },
+  fitA(a, more = []) {
+    if (!a) return;
+    if (!map || !this.ok) { this.pendFit = true; return; }
+    const line = [];
+    for (const P of [a.path, ...more.map(x => x.path)]) { for (let i = 0; i < P.n; i += 4) line.push([P.lon[i], P.lat[i]]); line.push([P.lon[P.n - 1], P.lat[P.n - 1]]); }
+    this.fit(line);
+  },
+  alts(list, sel) {
+    this.altData = [list, sel];
+    this.altMk.forEach(m => m.remove()); this.altMk = [];
+    if (!map || !this.ok) return;
+    const feats = [];
+    if (list.length > 1) list.forEach((x, i) => {
+      const P = x.a.path, cs = [];
+      for (let k = 0; k < P.n; k += 3) cs.push([P.lon[k], P.lat[k]]);
+      if (i !== sel) feats.push({ type: 'Feature', properties: { idx: i }, geometry: { type: 'LineString', coordinates: cs } });
+      // etiqueta donde esta ruta se separa más de las otras
+      const others = list.filter((_, j) => j !== i).map(y => y.a.path);
+      let best = null, bd = -1;
+      for (let f = 0.25; f <= 0.75; f += 0.05) {
+        const k = Math.round(f * (P.n - 1)), q = [P.lat[k], P.lon[k]];
+        let md = Infinity;
+        for (const O of others) for (let j = 0; j < O.n; j += 10) md = Math.min(md, Math.hypot((O.lat[j] - q[0]) * 111320, (O.lon[j] - q[1]) * 85000));
+        if (md > bd) { bd = md; best = q; }
+      }
+      const el = document.createElement('button'); el.className = 'altchip' + (i === sel ? ' on' : '');
+      el.innerHTML = `<b>${esc(fmtDur(x.c.dur))}</b> ${x.a.curveEv.length} curvas`;
+      el.onclick = ev => { ev.stopPropagation(); selectAlt(i, false); };
+      this.altMk.push(new maplibregl.Marker({ element: el }).setLngLat([best[1], best[0]]).addTo(map));
+    });
+    this.set('alts', { type: 'FeatureCollection', features: feats });
+  },  view(lat, lon, z) { map && map.easeTo({ center: [lon, lat], zoom: z || map.getZoom(), duration: 600 }); },
   center() { return map ? map.getCenter() : { lat: 40.4, lng: -3.7 }; },
   resize() { map && map.resize(); },
   badgesUpdate() {
@@ -856,8 +918,10 @@ const M = {
     }
   },
   click(e) {
-    const p = e.point, f = this.ok ? map.queryRenderedFeatures([[p.x - 12, p.y - 12], [p.x + 12, p.y + 12]], { layers: ['apex', 'curves'] }) : [];
+    const p = e.point, box = [[p.x - 12, p.y - 12], [p.x + 12, p.y + 12]], f = this.ok ? map.queryRenderedFeatures(box, { layers: ['apex', 'curves'] }) : [];
     if (f.length) return this.popup(f[0].properties.id, e.lngLat);
+    const g = this.ok && !(DR && DR.on) ? map.queryRenderedFeatures(box, { layers: ['alts'] }) : [];
+    if (g.length) return selectAlt(+g[0].properties.idx, false);
     onMapClick(e.lngLat.lat, e.lngLat.lng);
   },
   popup(id, ll) {
@@ -870,13 +934,14 @@ const M = {
     if (this.pop) this.pop.remove();
     this.pop = new maplibregl.Popup({ maxWidth: '300px', offset: 12 }).setLngLat(ll).setHTML(html).addTo(map);
   },
-  pts(list) {
+  pts(list, off = 0, moved) {
     this.wps.forEach(m => m.remove()); this.wps = [];
     if (!map) return;
     list.forEach((p, i) => {
-      const el = document.createElement('div'); el.className = 'wp' + (p.dest ? ' dest' : ''); el.textContent = p.dest ? 'B' : i + 1;
+      const el = document.createElement('div'); el.className = 'wp' + (i === list.length - 1 ? ' dest' : ''); el.textContent = String.fromCharCode(65 + Math.min(25, i + off));
       const mk = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([p.lon, p.lat]).addTo(map);
-      mk.on('dragend', () => { const ll = mk.getLngLat(); p.lat = ll.lat; p.lon = ll.lng; });
+      mk.on('dragend', () => { const ll = mk.getLngLat(); p.lat = ll.lat; p.lon = ll.lng; if (!p.dest) p.name = ''; moved && moved(); });
+      el.addEventListener('click', ev => ev.stopPropagation());
       this.wps.push(mk);
     });
   },
@@ -1113,26 +1178,35 @@ function setTab(t) {
   if (t === 'saved') renderSaved();
 }
 $$('.tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
-$('#grab').onclick = () => $('#sheet').classList.toggle('min');
+// panel: completo → medio → plegado
+function setSheet(st) { const sh = $('#sheet'); sh.classList.toggle('mid', st === 'mid'); sh.classList.toggle('min', st === 'min'); }
+$('#grab').onclick = () => { const sh = $('#sheet'); setSheet(sh.classList.contains('min') ? 'full' : sh.classList.contains('mid') ? 'min' : 'mid'); };
 
 /* ---------- planificador ---------- */
 let pts = []; let cur = null; let A = null;
+let alts = [], altSel = 0, calcT = null, calcSeq = 0;
+const letter = i => String.fromCharCode(65 + Math.min(i, 25));
+const schedCalc = () => { clearTimeout(calcT); calcT = setTimeout(() => calcRoute({ fit: false, quiet: true }), 650); };
 function onMapClick(lat, lon) {
   if (DR && DR.on) return;
   if (tab === 'circ' && placingMeta && cur && cur.kind === 'circuit') { moveMeta(lat, lon); return; }
   if (tab !== 'ruta') return;
-  const dest = pts.findIndex(p => p.dest);
-  const p = { lat, lon, name: 'Parada' };
+  // los puntos van en orden A → B → C; si hay un destino buscado, los nuevos van antes de él
+  const dest = pts.findIndex(p => p.dest), p = { lat, lon, name: '' };
   if (dest >= 0) pts.splice(dest, 0, p); else pts.push(p);
-  renderPts();
+  renderPts(); schedCalc();
 }
 function renderPts() {
-  $('#pts').innerHTML = pts.map((p, i) => `<li><b>${p.dest ? 'Destino' : 'Parada ' + (i + 1)}</b> ${esc(p.dest ? p.name : '')}<button data-i="${i}" aria-label="Quitar">✕</button></li>`).join('');
-  $$('#pts button').forEach(b => b.onclick = () => { pts.splice(+b.dataset.i, 1); renderPts(); });
-  M.pts(pts);
+  const off = $('#fromMe').checked ? 1 : 0;
+  $('#pts').innerHTML = (off ? '<li class="me"><b>A</b> Tu ubicación</li>' : '') + pts.map((p, i) => `<li><b>${letter(i + off)}</b>${p.name ? ' ' + esc(p.name) : ''}<button data-i="${i}" aria-label="Quitar el punto ${letter(i + off)}">✕</button></li>`).join('');
+  $$('#pts button').forEach(b => b.onclick = () => { pts.splice(+b.dataset.i, 1); renderPts(); if (pts.length + off >= 2) schedCalc(); else clearRoute(); });
+  M.pts(pts, off, schedCalc);
+  $('#bUndo').hidden = !pts.length;
 }
+function clearRoute() { cur = null; A = null; alts = []; M.alts([]); M.route(null); $('#sum').hidden = true; }
 $('#fromMe').checked = S.fromMe;
-$('#fromMe').onchange = e => { S.fromMe = e.target.checked; saveS(); };
+$('#fromMe').onchange = e => { S.fromMe = e.target.checked; saveS(); renderPts(); if (pts.length) schedCalc(); };
+$('#bUndo').onclick = () => { pts.pop(); renderPts(); if (pts.length + ($('#fromMe').checked ? 1 : 0) >= 2) schedCalc(); else clearRoute(); };
 async function search() {
   const q = $('#q').value.trim(); if (!q) return;
   busy('Buscando…');
@@ -1142,13 +1216,13 @@ async function search() {
     $('#qRes').innerHTML = r.length ? r.map((x, i) => `<li><button data-i="${i}">${esc(x.name || x.display_name.split(',')[0])}<small>${esc(x.display_name)}</small></button></li>`).join('') : '<li class="mute">Nada con ese nombre.</li>';
     $$('#qRes button').forEach(b => b.onclick = () => {
       const x = r[+b.dataset.i]; pts = pts.filter(p => !p.dest); pts.push({ lat: +x.lat, lon: +x.lon, name: x.name || x.display_name.split(',')[0], dest: true });
-      $('#qRes').innerHTML = ''; renderPts(); M.view(+x.lat, +x.lon, 12);
+      $('#qRes').innerHTML = ''; $('#q').value = ''; renderPts(); calcRoute({ fit: true });
     });
   } catch (e) { toast('No he podido buscar: ' + e.message); } finally { busy(); }
 }
 $('#bQ').onclick = search;
 $('#q').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); search(); } };
-$('#bClear').onclick = () => { pts = []; renderPts(); cur = null; A = null; $('#sum').hidden = true; M.route(null); };
+$('#bClear').onclick = () => { pts = []; renderPts(); clearRoute(); };
 
 const MAN = new Set(['turn', 'end of road', 'fork', 'roundabout', 'rotary', 'roundabout turn', 'on ramp', 'off ramp', 'merge']);
 function manWords(m) {
@@ -1164,47 +1238,62 @@ function manWords(m) {
     default: return m.mod === 'uturn' ? 'cambio de sentido' : `gira ${d}`;
   }
 }
-async function osrm(list, avoid) {
+async function osrm(list, avoid, alt) {
   const c = list.map(p => `${p[1].toFixed(6)},${p[0].toFixed(6)}`).join(';');
   const hosts = ['https://routing.openstreetmap.de/routed-car/route/v1/driving/', 'https://router.project-osrm.org/route/v1/driving/'];
   let err;
   for (const h of hosts) for (const ex of (avoid ? [true, false] : [false])) {
     try {
-      const r = await getJSON(h + c + '?overview=full&geometries=geojson&steps=true&continue_straight=true' + (ex ? '&exclude=motorway' : ''), { timeout: 25000 });
+      const r = await getJSON(h + c + '?overview=full&geometries=geojson&steps=true&continue_straight=true' + (alt ? '&alternatives=3' : '') + (ex ? '&exclude=motorway' : ''), { timeout: 25000 });
       if (r.code === 'Ok' && r.routes && r.routes.length) { if (avoid && !ex) toast('El servidor no deja evitar autopistas: ruta normal.'); return r; }
       err = new Error(r.message || r.code);
     } catch (e) { err = e; }
   }
   throw err || new Error('sin respuesta');
 }
-async function calcRoute() {
-  const list = pts.map(p => ({ ...p }));
+function routeToCur(rt, list) {
+  const man = [], cross = []; let cum = 0;
+  rt.legs.forEach((leg, li) => leg.steps.forEach(st => {
+    const m = st.maneuver, last = li === rt.legs.length - 1;
+    if (MAN.has(m.type) && m.modifier !== 'straight') man.push({ lat: m.location[1], lon: m.location[0], sEst: cum, type: m.type, mod: m.modifier || '', exit: m.exit || 0 });
+    if (m.type === 'arrive' && last) man.push({ lat: m.location[1], lon: m.location[0], sEst: cum, type: 'arrive', mod: '' });
+    (st.intersections || []).forEach((x, k) => { if (k > 0 && (x.bearings || []).length >= 3) cross.push({ lat: x.location[1], lon: x.location[0], sEst: cum, sEnd: cum + st.distance }); });
+    cum += st.distance;
+  }));
+  const dest = list[list.length - 1];
+  return { kind: 'road', name: (dest.name || 'Ruta') + ' · ' + km1(rt.distance) + ' km', coords: rt.geometry.coordinates.map(c => [c[1], c[0]]), closed: false, man, cross, dist: rt.distance, dur: rt.duration, points: list, created: Date.now() };
+}
+const fmtDur = s => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
+async function calcRoute({ fit = true, quiet = false } = {}) {
+  const seq = ++calcSeq, list = pts.map(p => ({ ...p }));
   if ($('#fromMe').checked) {
-    busy('Buscando tu ubicación…');
-    try { const f = await Geo.get(); list.unshift({ lat: f.lat, lon: f.lon, name: 'Mi ubicación' }); }
-    catch { toast('Sin ubicación: salgo desde la primera parada.'); }
+    try { const f = await Geo.get(); list.unshift({ lat: f.lat, lon: f.lon, name: 'Tu ubicación' }); }
+    catch { if (!quiet) toast('Sin ubicación: salgo desde el primer punto.'); }
   }
-  if (list.length < 2) { busy(); return toast('Busca un destino o toca el mapa para poner al menos dos puntos.'); }
+  if (seq !== calcSeq) return;
+  if (list.length < 2) { if (!quiet) toast('Busca un destino o toca el mapa para poner al menos dos puntos.'); return; }
   busy('Calculando ruta…');
   try {
-    const r = await osrm(list.map(p => [p.lat, p.lon]), S.avoidMotorway), rt = r.routes[0];
-    const man = [], cross = []; let cum = 0;
-    rt.legs.forEach((leg, li) => leg.steps.forEach(st => {
-      const m = st.maneuver, last = li === rt.legs.length - 1;
-      if (MAN.has(m.type) && m.modifier !== 'straight') man.push({ lat: m.location[1], lon: m.location[0], sEst: cum, type: m.type, mod: m.modifier || '', exit: m.exit || 0 });
-      if (m.type === 'arrive' && last) man.push({ lat: m.location[1], lon: m.location[0], sEst: cum, type: 'arrive', mod: '' });
-      (st.intersections || []).forEach((x, k) => { if (k > 0 && (x.bearings || []).length >= 3) cross.push({ lat: x.location[1], lon: x.location[0], sEst: cum, sEnd: cum + st.distance }); });
-      cum += st.distance;
-    }));
-    const dest = list[list.length - 1];
-    cur = { kind: 'road', name: (dest.dest ? dest.name : 'Ruta') + ' · ' + km1(rt.distance) + ' km', coords: rt.geometry.coordinates.map(c => [c[1], c[0]]), closed: false, man, cross, dist: rt.distance, dur: rt.duration, points: list, created: Date.now() };
-    loadCurrent(true);
-    if (S.elev) addElevation();
-  } catch (e) { toast('No he podido calcular la ruta (' + e.message + '). Prueba otra vez en un momento.'); }
-  finally { busy(); }
+    const r = await osrm(list.map(p => [p.lat, p.lon]), S.avoidMotorway, list.length === 2);
+    if (seq !== calcSeq) return; // ya hay un cálculo más nuevo
+    const keep = alts.length && alts[altSel] && quiet;
+    alts = r.routes.slice(0, 3).map(rt => { const c = routeToCur(rt, list); try { return { c, a: analyze(c) }; } catch { return null; } }).filter(Boolean);
+    if (!alts.length) throw new Error('ruta vacía');
+    if (alts.length > 1) { const k = x => x.a.curveEv.length / Math.max(1, x.c.dist / 1000); let b = 0; alts.forEach((x, i) => { if (k(x) > k(alts[b])) b = i; }); if (k(alts[b]) > k(alts[0]) * 1.1) alts[b].curvy = true; }
+    selectAlt(0, fit || !keep);
+  } catch (e) { if (seq === calcSeq) toast('No he podido calcular la ruta (' + e.message + '). Prueba otra vez en un momento.'); }
+  finally { if (seq === calcSeq) busy(); }
 }
-$('#bCalc').onclick = calcRoute;
-
+const sumTop = () => { const pn = $('.panels'), sm = $('#sum'); if (pn && sm && !sm.hidden) pn.scrollTop = sm.offsetTop - pn.offsetTop - 4; };
+function selectAlt(i, fit) {
+  altSel = i; cur = alts[i].c; A = alts[i].a;
+  M.alts(alts, i); M.route(A, false);
+  if (fit) setSheet('mid');
+  renderSum();
+  if (fit) { sumTop(); setTimeout(() => M.fitA(A, alts.filter(x => x.a !== A).map(x => x.a)), 80); }
+  if (S.elev && !cur.elev && !cur.elevErr) addElevation();
+}
+$('#bCalc').onclick = () => calcRoute({ fit: true });
 function nearS(path, lat, lon, s0, s1) {
   const [px, py] = path.proj.fwd(lat, lon);
   let bi = -1, bd = Infinity;
@@ -1241,8 +1330,10 @@ function analyze(c) {
 }
 function loadCurrent(fit) {
   try { A = analyze(cur); } catch (e) { toast(e.message); return; }
+  const k = alts.findIndex(x => x.c === cur); if (k >= 0) alts[k].a = A; else if (alts.length) { alts = []; M.alts([]); }
+  if (fit) setSheet('mid');
   drawRoute(fit);
-  if (cur.kind === 'circuit') renderCircuit(); else renderSum();
+  if (cur.kind === 'circuit') renderCircuit(); else { renderSum(); if (fit) sumTop(); }
 }
 function drawRoute(fit) { M.route(A, fit); }
 function histHTML() {
@@ -1253,7 +1344,7 @@ function histHTML() {
 function listHTML() {
   return '<ol class="clist">' + A.curveEv.slice(0, 400).map(e => `<li><button data-s="${e.c.apexS}"><span class="km">km ${km1(e.s)}</span><span class="badge" style="background:${SEVC[e.c.sev]}">${E.NUM[e.c.sev]}</span><span class="tx">${esc(E.noteWords(e.c, { ...A.o, noCut: false }, 'rally'))}${(e.c.mods || []).includes('bajando') ? ' · en bajada' : ''}</span><span class="v">${E.curveSpeed(e.c, A.o)}</span></button></li>`).join('') + '</ol>' + (A.curveEv.length > 400 ? '<p class="mute">Se muestran las 400 primeras.</p>' : '');
 }
-function bindList(root) { root.querySelectorAll('.clist button').forEach(b => b.onclick = () => { const p = A.matcher.pointAt(+b.dataset.s); M.view(p[0], p[1], 16); $('#sheet').classList.add('min'); }); }
+function bindList(root) { root.querySelectorAll('.clist button').forEach(b => b.onclick = () => { const p = A.matcher.pointAt(+b.dataset.s); setSheet('mid'); M.view(p[0], p[1], 16); }); }
 function profileHTML() {
   const P = A.path; if (!P.z) return '';
   const st = Math.max(1, Math.round(P.L / 400 / P.h)), xs = [], zs = [];
@@ -1275,12 +1366,14 @@ function renderSum() {
   const el = $('#sum'); el.hidden = false;
   const n = A.curveEv.length, tight = A.curveEv.filter(e => e.c.sev <= 2).length;
   const worst = A.curveEv.slice().sort((a, b) => a.c.Rd - b.c.Rd)[0];
-  el.innerHTML = `<h3>${esc(cur.name)}</h3>
+  const altH = alts.length > 1 && alts.some(x => x.c === cur) ? '<div class="alts">' + alts.map((x, i) => `<button data-alt="${i}" aria-pressed="${x.c === cur}"><b>${fmtDur(x.c.dur)} · ${km1(x.c.dist)} km</b><span>${x.a.curveEv.length} curvas · ${x.a.curveEv.filter(e => e.c.sev <= 2).length} muy cerradas${x.curvy ? ' · <em>la más revirada</em>' : ''}</span></button>`).join('') + '</div>' : '';
+  el.innerHTML = `<h3>${esc(cur.name)}${cur.dur ? ' · ' + fmtDur(cur.dur) : ''}</h3>
+  <div class="row"><button id="bDrive" class="primary">Conducir</button><button id="bSim">Simular</button></div>
+  ${altH}
   <div class="kpis"><div><b>${km1(A.path.L)}</b><span>km</span></div><div><b>${n}</b><span>curvas</span></div><div><b>${tight}</b><span>muy cerradas (H, 1, 2)</span></div></div>
   ${worst ? `<p>La más cerrada: <b>${esc(E.noteWords(worst.c, { ...A.o, noCut: false }, 'rally'))}</b> en el km ${km1(worst.s)}.</p>` : ''}
   ${cur.elevErr ? '<p class="mute">Sin datos de desnivel: no se avisarán rasantes.</p>' : cur.elev ? `<p class="mute">Con desniveles: ${A.crests.length + A.curveEv.filter(e => (e.c.mods || []).includes('rasante')).length} rasantes detectados (aproximados).</p>` : ''}
   ${profileHTML()}
-  <div class="row"><button id="bDrive" class="primary">Conducir</button><button id="bSim">Simular</button></div>
   <div class="row"><button id="bSave">Guardar</button><button id="bRev">Invertir sentido</button><button id="bGpx">Exportar GPX</button></div>
   ${histHTML()}${listHTML()}`;
   $('#bDrive').onclick = () => startDrive(false);
@@ -1288,6 +1381,7 @@ function renderSum() {
   $('#bSave').onclick = saveCurrent;
   $('#bRev').onclick = reverseRoute;
   $('#bGpx').onclick = exportGPX;
+  el.querySelectorAll('[data-alt]').forEach(b => b.onclick = () => selectAlt(+b.dataset.alt, true));
   bindList(el);
 }
 async function addElevation() {
@@ -1311,7 +1405,7 @@ async function addElevation() {
 function reverseRoute() {
   if (cur.points && cur.points.length > 1 && cur.kind === 'road') {
     pts = cur.points.slice().reverse().map((p, i, a) => ({ lat: p.lat, lon: p.lon, name: p.name, dest: i === a.length - 1 }));
-    $('#fromMe').checked = false; renderPts(); calcRoute();
+    $('#fromMe').checked = false; renderPts(); calcRoute({ fit: true });
   } else { cur.coords = cur.coords.slice().reverse(); cur.man = []; cur.cross = []; cur.dist = 0; if (cur.elev) cur.elev.vals = null; loadCurrent(false); if (S.elev) addElevation(); }
 }
 
@@ -1439,6 +1533,7 @@ function startDrive(sim, roam) {
   DR = { on: true, sim, s: 0, v: 0, fix: null, i: -1, called: new Map(), off: 0, brake: null, brakeWarned: null, muted: false, cardFor: null, mult: 1, lastHud: 0, lap: null, laps: [], best: null, ref: circuit ? store.get('ref.' + (cur.id || cur.name), null) : null, rev: 0, roam: !!roam, prevA, prevCur, geo: [], roamOff: 0 };
   document.body.classList.add('driving'); $('#hud').hidden = false; $('#hLap').hidden = !circuit || !cur.closed; $('#simBar').hidden = !sim;
   document.body.classList.toggle('withmap', !!S.driveMap); M.dark(true); setTimeout(() => M.resize(), 80);
+  M.alts([]);
   if (roam) { M.route(null); roamMsg('Modo libre', 'Buscando tu posición…'); }
   wake(true);
   if (sim) startSim(); else { Geo.subs.add(drvFix); Geo.start(); if (Geo.last && Date.now() - Geo.last.t < 5000) drvFix(Geo.last); }
@@ -1455,7 +1550,7 @@ function stopDrive() {
   wake(false);
   document.body.classList.remove('driving', 'withmap'); $('#hud').hidden = true;
   if (DR.roam) { A = DR.prevA; cur = DR.prevCur; }
-  M.dark(false); M.uncam(); setTimeout(() => { M.resize(); M.route(A, !!A); }, 80);
+  M.dark(false); M.uncam(); setTimeout(() => { M.resize(); M.route(A, false); if (alts.some(x => x.c === cur)) M.alts(alts, altSel); if (A) M.fitA(A); }, 80);
   if (A && A.o.mode === 'circuit' && DR.laps.length) { setTab('circ'); renderSession(); }
 }
 $('#bStop').onclick = stopDrive;
@@ -1508,7 +1603,7 @@ function frame() {
   if (!A) return;
   const P = A.path;
   if (DR.fix) {
-    const dt = DR.simPause ? 0 : Math.min(2.5, (now - DR.fix.t) / 1000) * (DR.sim ? DR.mult : 1);
+    const dt = DR.simPause ? 0 : Math.min(DR.sim ? 0.6 : 2.5, (now - DR.fix.t) / 1000 * (DR.sim ? DR.mult : 1));
     const s = DR.fix.s + DR.v * dt; DR.s = P.closed ? E.mod(s, P.L) : Math.min(s, P.L);
   }
   if (DR.fix) { schedule(now); brakeCheck(); }
