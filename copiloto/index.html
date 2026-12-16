@@ -366,6 +366,23 @@ const Engine = (() => {
     return out;
   }
 
+  function fillet(V, closed) {
+    const nv = V.length; if (nv < 3) return V.slice();
+    const out = closed ? [] : [V[0]];
+    for (let k = closed ? 0 : 1; k < (closed ? nv : nv - 1); k++) {
+      const P = V[mod(k - 1, nv)], Q = V[k], N = V[(k + 1) % nv];
+      const l1 = Math.hypot(Q[0] - P[0], Q[1] - P[1]), l2 = Math.hypot(N[0] - Q[0], N[1] - Q[1]);
+      const a1 = Math.atan2(Q[1] - P[1], Q[0] - P[0]), a2 = Math.atan2(N[1] - Q[1], N[0] - Q[0]), d = wrapPi(a2 - a1), ad = Math.abs(d);
+      if (ad < 0.002 || ad > Math.PI - 0.05) { out.push(Q); continue; }
+      const t = Math.min(0.5 * Math.min(l1, l2), ad > 50 * D2R ? 7 : 35), R = t / Math.tan(ad / 2), sg = Math.sign(d);
+      const sx = Q[0] - Math.cos(a1) * t, sy = Q[1] - Math.sin(a1) * t, cx = sx - Math.sin(a1) * R * sg, cy = sy + Math.cos(a1) * R * sg;
+      const steps = Math.max(2, Math.ceil(R * ad / 1.5)), a0 = Math.atan2(sy - cy, sx - cx);
+      for (let q = 0; q <= steps; q++) { const an = a0 + d * q / steps; out.push([cx + R * Math.cos(an), cy + R * Math.sin(an)]); }
+    }
+    if (!closed) out.push(V[nv - 1]);
+    return out;
+  }
+
   /* Camino remuestreado cada ~3 m con curvatura reconstruida.
      Cada vértice de OSM reparte su giro en un arco cuyo ancho depende de la separación entre nodos:
      así una curva suave mal dibujada (pocos nodos) no se rompe en trocitos falsos,
@@ -380,12 +397,12 @@ const Engine = (() => {
     if (closed && V.length > 3 && Math.hypot(V[0][0] - V[V.length - 1][0], V[0][1] - V[V.length - 1][1]) < 1.5) V.pop();
     const nv = V.length;
     if (nv < 2) throw new Error('La ruta es demasiado corta');
-    const nseg = closed ? nv : nv - 1;
-    const seg = new Float64Array(nseg), phi = new Float64Array(nseg), S = new Float64Array(nseg + 1);
-    for (let j = 0; j < nseg; j++) {
-      const a = V[j], b = V[(j + 1) % nv], dx = b[0] - a[0], dy = b[1] - a[1];
-      seg[j] = Math.hypot(dx, dy); phi[j] = Math.atan2(dy, dx); S[j + 1] = S[j] + seg[j];
-    }
+    // esquinas redondeadas: cada vértice de OSM se cambia por un arco tangente a sus dos tramos.
+    // Con nodos regulares sobre una curva, los arcos se tocan y reproducen el radio real.
+    const G = fillet(V, closed);
+    const ng = G.length, nseg = closed ? ng : ng - 1;
+    const seg = new Float64Array(nseg), S = new Float64Array(nseg + 1);
+    for (let j = 0; j < nseg; j++) { const a = G[j], b = G[(j + 1) % ng]; seg[j] = Math.hypot(b[0] - a[0], b[1] - a[1]); S[j + 1] = S[j] + seg[j]; }
     const L = S[nseg];
     if (L < 30) throw new Error('La ruta es demasiado corta');
     const m = Math.max(4, Math.round(L / h0)), h = L / m, n = closed ? m : m + 1;
@@ -394,29 +411,17 @@ const Engine = (() => {
     for (let i = 0; i < n; i++) {
       const s = i * h;
       while (j < nseg - 1 && S[j + 1] < s) j++;
-      const t = seg[j] > 0 ? clamp((s - S[j]) / seg[j], 0, 1) : 0, a = V[j], b = V[(j + 1) % nv];
+      const t = seg[j] > 0 ? clamp((s - S[j]) / seg[j], 0, 1) : 0, a = G[j], b = G[(j + 1) % ng];
       x[i] = a[0] + (b[0] - a[0]) * t; y[i] = a[1] + (b[1] - a[1]) * t;
       const g = proj.inv(x[i], y[i]); lat[i] = g[0]; lon[i] = g[1];
     }
+    const hd = i => { const a = closed ? mod(i, n) : clamp(i, 0, n - 2), b = closed ? mod(a + 1, n) : a + 1; return Math.atan2(y[b] - y[a], x[b] - x[a]); };
     const k = new Float64Array(n);
-    const v0 = closed ? 0 : 1, v1 = closed ? nv : nv - 1;
-    for (let v = v0; v < v1; v++) {
-      const prev = mod(v - 1, nseg), next = v % nseg;
-      const d = wrapPi(phi[next] - phi[prev]);
-      if (Math.abs(d) < 1e-4) continue;
-      let w = 0.9 * Math.min(seg[prev], seg[next]);
-      if (Math.abs(d) > 50 * D2R) w = Math.min(w, 14);
-      w = clamp(w, 2, 70);
-      const sv = S[v];
-      let i0 = Math.ceil((sv - w / 2) / h), i1 = Math.floor((sv + w / 2) / h);
-      if (i1 < i0) i0 = i1 = Math.round(sv / h);
-      const add = d / ((i1 - i0 + 1) * h);
-      for (let i = i0; i <= i1; i++) k[closed ? mod(i, n) : clamp(i, 0, n - 1)] += add;
-    }
+    for (let i = 0; i < n; i++) { if (!closed && (i === 0 || i === n - 1)) continue; k[i] = wrapPi(hd(i) - hd(i - 1)) / h; }
     const kappa = gauss(k, (o.sigma || (o.noisy ? 9 : 4)) / h, closed);
     // rumbo suavizado (integrando la curvatura) para dibujar
     const theta = new Float64Array(n);
-    theta[0] = closed ? Math.atan2(y[1] - y[n - 1], x[1] - x[n - 1]) : phi[0];
+    theta[0] = hd(0);
     for (let i = 1; i < n; i++) theta[i] = theta[i - 1] + 0.5 * (kappa[i - 1] + kappa[i]) * h;
     return { n, h, L, closed, x, y, lat, lon, kappa, theta, proj, z: null, coords, noisy: !!o.noisy };
   }
@@ -449,9 +454,34 @@ const Engine = (() => {
       const p = mg[mg.length - 1];
       if (p && p.sg === r.sg && (r.a - p.b - 1) * h < (o.mergeGap || 22)) p.b = r.b; else mg.push({ ...r });
     }
+    // si dentro de una zona hay un tramo flojo largo, son curvas distintas (p. ej. una esquina cerrada y otra suave seguidas)
+    const split = (r, dep) => {
+      if (dep > 3 || r.b - r.a < 8) return [r];
+      let km = 0; for (let t = r.a; t <= r.b; t++) km = Math.max(km, Math.abs(K(t)));
+      const thr = (path.noisy ? 0.2 : 0.3) * km, minL = Math.max(3, Math.round((path.noisy ? 30 : 12) / h));
+      let p0 = -1;
+      for (let t = r.a; t <= r.b + 1; t++) {
+        const weak = t <= r.b && Math.abs(K(t)) < thr;
+        if (weak && p0 < 0) p0 = t;
+        if (!weak && p0 >= 0) {
+          const p = p0, q = t - 1; p0 = -1;
+          if (q - p + 1 < minL) continue;
+          let ang = 0; for (let u = p; u <= q; u++) ang += K(u) * h;
+          if (Math.abs(ang) >= 15 * D2R || (p > r.a && q < r.b)) {
+            const parts = [];
+            if (p > r.a) parts.push({ a: r.a, b: p - 1, sg: r.sg });
+            parts.push({ a: p, b: q, sg: r.sg });
+            if (q < r.b) parts.push({ a: q + 1, b: r.b, sg: r.sg });
+            return parts.flatMap(x => split(x, dep + 1));
+          }
+        }
+      }
+      return [r];
+    };
+    const pieces = mg.flatMap(r => split(r, 0));
     const lane = circuit ? Math.max(0, (o.width || 10) - 3.2) : (o.lane ?? 1.0);
     const out = [];
-    for (const r of mg) {
+    for (const r of pieces) {
       let ang = 0, kmax = 0, imax = r.a;
       for (let t = r.a; t <= r.b; t++) { const kv = K(t); ang += kv * h; if (Math.abs(kv) > kmax) { kmax = Math.abs(kv); imax = t; } }
       if (path.noisy) { const ks = []; for (let t = r.a; t <= r.b; t++) ks.push(Math.abs(K(t))); ks.sort((a, b) => a - b); kmax = ks[Math.floor(ks.length * 0.8)] || kmax; }
@@ -465,19 +495,20 @@ const Engine = (() => {
       let sev = null;
       if (hair) sev = 0; else for (const [lim, g] of SEV) if (Rd < lim) { sev = g; break; }
       if (sev === null || (sev === 6 && A < 18 * D2R) || (sev === 5 && A < 12 * D2R)) continue;
-      // forma: compara tercios
-      const third = Math.max(1, Math.floor((r.b - r.a + 1) / 3));
+      // forma: compara tercios del núcleo (sin los tramos casi rectos de entrada y salida)
+      let ca = r.a, cb = r.b; while (ca < cb && Math.abs(K(ca)) < 0.3 * kmax) ca++; while (cb > ca && Math.abs(K(cb)) < 0.3 * kmax) cb--;
+      const coreLen = (cb - ca + 1) * h, third = Math.max(1, Math.floor((cb - ca + 1) / 3));
       let k1 = 0, k3 = 0;
-      for (let t = 0; t < third; t++) { k1 += Math.abs(K(r.a + t)); k3 += Math.abs(K(r.b - t)); }
+      for (let t = 0; t < third; t++) { k1 += Math.abs(K(ca + t)); k3 += Math.abs(K(cb - t)); }
       k1 /= third; k3 /= third;
-      const pk = (imax - r.a + 0.5) / (r.b - r.a + 1);
+      const pk = (imax - r.a + 0.5) / (r.b - r.a + 1), pkc = (imax - ca + 0.5) / (cb - ca + 1);
       let shape = null;
-      if (!hair && len > 18) {
-        if (pk > 0.58 && k3 > 1.35 * k1) shape = 'cierra';
-        else if (pk < 0.42 && k1 > 1.35 * k3) shape = 'abre';
+      if (!hair && coreLen > 18) {
+        if (pkc > 0.58 && k3 > 1.35 * k1) shape = 'cierra';
+        else if (pkc < 0.42 && k1 > 1.35 * k3) shape = 'abre';
       }
       let length = null;
-      if (!hair) { if (len >= 280 || A >= 200 * D2R) length = 'muy larga'; else if (len >= 130 || A >= 110 * D2R) length = 'larga'; }
+      if (!hair) { if (len >= 280 || (A >= 200 * D2R && coreLen >= 80)) length = 'muy larga'; else if (len >= 130 || (A >= 110 * D2R && coreLen >= 45)) length = 'larga'; }
       const sStart = (closed ? (r.a + off) % n : r.a) * h;
       out.push({
         id: 'c' + out.length, dir: r.sg > 0 ? 'izquierda' : 'derecha', sg: r.sg, sev, hair, shape, length,
@@ -712,8 +743,9 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('copiloto.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('copiloto.' + k, JSON.stringify(v)); return true; } catch { return false; } }
 };
-const DEF = { relief3d: true, topo: false, driveMap: false, voice: 'rally', voiceName: '', rate: 1.05, lead: 5, ritmo: 'normal', vMax: 90, brakeVoice: true, noCut: true, crossVoice: false, elev: true, avoidMotorway: false, lapVoice: true, fromMe: true };
+const DEF = { relief3d: true, base: 'mapa', driveMap: false, voice: 'rally', voiceName: '', rate: 1.05, lead: 5, ritmo: 'normal', vMax: 90, brakeVoice: true, noCut: true, crossVoice: false, elev: true, avoidMotorway: false, lapVoice: true, fromMe: true };
 const S = Object.assign({}, DEF, store.get('ajustes', {}));
+if (S.topo && !store.get('ajustes', {}).base) S.base = 'topo';
 const saveS = () => store.set('ajustes', S);
 const opts = c => ({ mode: c && c.kind === 'circuit' ? 'circuit' : 'road', width: (c && c.width) || 10, aLat: RITMO[S.ritmo] || 3, aLatCircuit: 7, vMax: S.vMax, noCut: S.noCut });
 
@@ -767,6 +799,9 @@ const Speaker = {
 try { speechSynthesis.onvoiceschanged = () => Speaker.pick(); } catch { }
 
 let tab = 'ruta', placingMeta = false;
+const SAT_IGN = 'https://www.ign.es/wmts/pnoa-ma?request=GetTile&service=WMTS&VERSION=1.0.0&Layer=OI.OrthoimageCoverage&Style=default&Format=image/jpeg&TileMatrixSet=GoogleMapsCompatible&TileMatrix={z}&TileRow={y}&TileCol={x}';
+const SAT_ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+const BASES = ['mapa', 'topo', 'sat'];
 /* ---------- mapa con relieve 3D (MapLibre) ---------- */
 let map = null;
 const FC = () => ({ type: 'FeatureCollection', features: [] });
@@ -782,37 +817,52 @@ const M = {
       osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19, attribution: '© OpenStreetMap' },
       topo: { type: 'raster', tiles: ['a', 'b', 'c'].map(s => `https://${s}.tile.opentopomap.org/{z}/{x}/{y}.png`), tileSize: 256, maxzoom: 17, attribution: '© OpenTopoMap' },
       demH: { type: 'raster-dem', tiles: DEM, encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Relieve: Terrain Tiles' },
-      demT: { type: 'raster-dem', tiles: DEM, encoding: 'terrarium', tileSize: 256, maxzoom: 14 }
+      demT: { type: 'raster-dem', tiles: DEM, encoding: 'terrarium', tileSize: 256, maxzoom: 14 },
+      sat: { type: 'raster', tiles: [SAT_IGN], tileSize: 256, maxzoom: 19, attribution: 'Ortofoto PNOA © IGN' }
     };
-    for (const k of ['alts', 'route', 'ahead', 'curves', 'apex', 'trace', 'acc', 'meta']) src[k] = { type: 'geojson', data: FC() };
+    for (const k of ['alts', 'route', 'ahead', 'curves', 'rline', 'apex', 'trace', 'acc', 'meta']) src[k] = { type: 'geojson', data: FC() };
     const W = (a, b) => ['interpolate', ['linear'], ['zoom'], 8, a, 17, b];
+    // anchura real en metros (a ~40° de latitud) a partir de cierto zoom
+    const RW = (m, z0, px0) => ['interpolate', ['exponential', 2], ['zoom'], z0, px0, 22, m * 4194304 / 59957];
+    const fade = (a, b, inv) => ['interpolate', ['linear'], ['zoom'], a, inv ? 1 : 0, b, inv ? 0 : 1];
     const layers = [
-      { id: 'osm', type: 'raster', source: 'osm', layout: { visibility: S.topo ? 'none' : 'visible' } },
-      { id: 'topo', type: 'raster', source: 'topo', layout: { visibility: S.topo ? 'visible' : 'none' } },
+      { id: 'osm', type: 'raster', source: 'osm', layout: { visibility: S.base === 'mapa' ? 'visible' : 'none' } },
+      { id: 'topo', type: 'raster', source: 'topo', layout: { visibility: S.base === 'topo' ? 'visible' : 'none' } },
+      { id: 'sat', type: 'raster', source: 'sat', layout: { visibility: S.base === 'sat' ? 'visible' : 'none' } },
       { id: 'hill', type: 'hillshade', source: 'demH', paint: { 'hillshade-exaggeration': 0.55, 'hillshade-shadow-color': '#16202a', 'hillshade-accent-color': '#2a3846' } },
       { id: 'acc', type: 'fill', source: 'acc', paint: { 'fill-color': '#2f6fe4', 'fill-opacity': 0.14 } },
       { id: 'trace', type: 'line', source: 'trace', layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'col'], 'line-width': W(3, 7) } },
       { id: 'alts', type: 'line', source: 'alts', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#7f8da0', 'line-width': W(4, 11), 'line-opacity': 0.9 } },
       { id: 'route-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0b1a33', 'line-width': W(5, 16), 'line-opacity': 0.85 } },
-      { id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#4c8dff', 'line-width': W(2.5, 9) } },
+      { id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#4c8dff', 'line-width': W(2.5, 9), 'line-opacity': fade(15.2, 16.2, true) } },
+      // de cerca, la carretera con su ancho real, bordes y línea central
+      { id: 'road', type: 'line', source: 'route', minzoom: 14.8, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#353d47', 'line-width': RW(7.4, 14.8, 4), 'line-opacity': fade(14.8, 15.6) } },
+      { id: 'road-l', type: 'line', source: 'route', minzoom: 15.6, layout: { 'line-join': 'round' }, paint: { 'line-color': '#f1f4f7', 'line-width': 1.4, 'line-offset': RW(-3.5, 15.6, -2.9), 'line-opacity': fade(15.6, 16.2) } },
+      { id: 'road-r', type: 'line', source: 'route', minzoom: 15.6, layout: { 'line-join': 'round' }, paint: { 'line-color': '#f1f4f7', 'line-width': 1.4, 'line-offset': RW(3.5, 15.6, 2.9), 'line-opacity': fade(15.6, 16.2) } },
+      { id: 'road-c', type: 'line', source: 'route', minzoom: 16.4, layout: { 'line-join': 'round' }, paint: { 'line-color': '#f1f4f7', 'line-width': 1.2, 'line-dasharray': [3, 4], 'line-opacity': fade(16.4, 17) } },
       { id: 'ahead', type: 'line', source: 'ahead', layout: { 'line-join': 'round' }, paint: { 'line-color': '#9cc0ff', 'line-width': W(3, 10), 'line-dasharray': [1.4, 1] } },
-      { id: 'curves', type: 'line', source: 'curves', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'col'], 'line-width': W(3.5, 12) } },
+      { id: 'curves', type: 'line', source: 'curves', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'col'], 'line-width': W(3.5, 12), 'line-opacity': ['interpolate', ['linear'], ['zoom'], 15.2, 1, 16.2, 0.28] } },
+      // la trazada aconsejada dibujada encima de la carretera
+      { id: 'rline-c', type: 'line', source: 'rline', minzoom: 15.2, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0b0e12', 'line-width': RW(2.2, 15.2, 3.5), 'line-opacity': fade(15.2, 15.9) } },
+      { id: 'rline', type: 'line', source: 'rline', minzoom: 15.2, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'col'], 'line-width': RW(1.3, 15.2, 2.2), 'line-opacity': fade(15.2, 15.9) } },
       { id: 'apex', type: 'circle', source: 'apex', paint: { 'circle-color': ['get', 'col'], 'circle-radius': W(3, 8), 'circle-stroke-color': '#0f1318', 'circle-stroke-width': 2 } },
       { id: 'meta', type: 'circle', source: 'meta', paint: { 'circle-color': '#111', 'circle-radius': 9, 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } }
     ];
     try { map = new maplibregl.Map({ container: 'map', style: { version: 8, sources: src, layers }, center: [v.c[1], v.c[0]], zoom: v.z, pitch: v.p || 0, bearing: v.b || 0, maxPitch: 78, attributionControl: { compact: true } }); }
     catch { return fail('Este móvil no puede dibujar el mapa.'); }
-    map.on('error', () => { });
+    let satErr = 0;
+    map.on('error', e => { if (e && e.sourceId === 'sat' && ++satErr === 4) { try { map.getSource('sat').setTiles([SAT_ESRI]); } catch { } } });
     map.on('load', () => { this.ok = true; this.relief(false); this.dark(!!(DR && DR.on)); if (this.altData) this.alts(...this.altData); if (A) this.route(A, false); if (A && this.pendFit) this.fitA(A); this.pendFit = false; this.pts(pts, $('#fromMe').checked ? 1 : 0, schedCalc); if (this.last) this.me(this.last); });
     map.on('click', e => this.click(e));
     map.on('dragstart', () => { if (!(DR && DR.on)) this.setFollow(false); });
     map.on('moveend', () => { const c = map.getCenter(); store.set('vista', { c: [c.lat, c.lng], z: map.getZoom(), p: map.getPitch(), b: map.getBearing() }); this.badgesUpdate(); });
     $('#b3d').onclick = () => { S.relief3d = !S.relief3d; saveS(); this.relief(true); };
-    $('#bTopo').onclick = () => { S.topo = !S.topo; saveS(); if (this.ok) { map.setLayoutProperty('osm', 'visibility', S.topo ? 'none' : 'visible'); map.setLayoutProperty('topo', 'visibility', S.topo ? 'visible' : 'none'); } this.btns(); };
+    $('#bTopo').onclick = () => { S.base = BASES[(BASES.indexOf(S.base) + 1) % BASES.length]; saveS(); this.base(); };
     $('#bNorth').onclick = () => map.easeTo({ bearing: 0, pitch: S.relief3d ? map.getPitch() : 0, duration: 500 });
     this.btns();
   },
-  btns() { $('#b3d').setAttribute('aria-pressed', !!S.relief3d); $('#bTopo').setAttribute('aria-pressed', !!S.topo); $('#locate').setAttribute('aria-pressed', !!this.follow); },
+  btns() { $('#b3d').setAttribute('aria-pressed', !!S.relief3d); $('#bTopo').textContent = { mapa: 'Mapa', topo: 'Topo', sat: 'Sat' }[S.base] || 'Mapa'; $('#locate').setAttribute('aria-pressed', !!this.follow); },
+  base() { if (this.ok) for (const b of BASES) map.setLayoutProperty(b === 'mapa' ? 'osm' : b, 'visibility', S.base === b ? 'visible' : 'none'); this.btns(); },
   relief(anim) {
     this.btns(); if (!map || !this.ok) return;
     try { map.setTerrain(S.relief3d ? { source: 'demT', exaggeration: 1.4 } : null); } catch { }
@@ -825,12 +875,13 @@ const M = {
       map.setPaintProperty(id, 'raster-brightness-min', on ? 0.8 : 0); map.setPaintProperty(id, 'raster-brightness-max', on ? 0.1 : 1);
       map.setPaintProperty(id, 'raster-hue-rotate', on ? 180 : 0); map.setPaintProperty(id, 'raster-saturation', on ? -0.35 : 0);
     }
+    map.setPaintProperty('sat', 'raster-brightness-max', on ? 0.55 : 1);
     map.setPaintProperty('hill', 'hillshade-highlight-color', on ? '#3b4a5a' : '#ffffff');
   },
   route(a, fit) {
     if (map && !this.ok && fit) this.pendFit = true;
     if (!map || !this.ok) return;
-    if (!a) { for (const k of ['route', 'ahead', 'curves', 'apex', 'meta']) this.set(k, FC()); this.curves.clear(); this.badgesUpdate(); return; }
+    if (!a) { for (const k of ['route', 'ahead', 'curves', 'rline', 'apex', 'meta']) this.set(k, FC()); this.curves.clear(); this.badgesUpdate(); return; }
     const P = a.path, line = [];
     for (let i = 0; i < P.n; i += 2) line.push([P.lon[i], P.lat[i]]);
     line.push(P.closed ? line[0] : [P.lon[P.n - 1], P.lat[P.n - 1]]);
@@ -845,9 +896,23 @@ const M = {
       this.curves.set(e.id, e);
     }
     this.set('curves', { type: 'FeatureCollection', features: segs }); this.set('apex', { type: 'FeatureCollection', features: apx });
+    this.set('rline', { type: 'FeatureCollection', features: a.curveEv.map(e => this.racing(a, e)) });
     this.set('meta', P.closed ? { type: 'FeatureCollection', features: [PT(P.lon[0], P.lat[0])] } : FC());
     this.badgesUpdate();
     if (fit) this.fit(line);
+  },
+  // trazada aconsejada (dentro de tu carril en carretera; todo el ancho en circuito) en coordenadas reales
+  racing(a, e) {
+    const P = a.path, c = e.c, h = P.h, pre = E.clamp(c.len * 0.5, 15, 45), post = E.clamp(c.len * 0.5, 15, 50);
+    const n = Math.round((pre + c.len + post) / h), cs = [];
+    const id = s => P.closed ? E.mod(Math.round(s / h), P.n) : E.clamp(Math.round(s / h), 1, P.n - 2);
+    for (let k = 0; k <= n; k++) {
+      const s = c.s - pre + k * h, i = id(s), i0 = P.closed ? E.mod(i - 1, P.n) : i - 1, i1 = P.closed ? E.mod(i + 1, P.n) : i + 1;
+      let tx = P.x[i1] - P.x[i0], ty = P.y[i1] - P.y[i0]; const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
+      const off = E.lineOffsets(c, a.o, (s - c.s) / c.len), q = P.proj.inv(P.x[i] + ty * off, P.y[i] - tx * off);
+      cs.push([q[1], q[0]]);
+    }
+    return { type: 'Feature', properties: { col: SEVC[c.sev] }, geometry: { type: 'LineString', coordinates: cs } };
   },
   fit(line) {
     if (!map) return;
@@ -1195,6 +1260,7 @@ function onMapClick(lat, lon) {
   const dest = pts.findIndex(p => p.dest), p = { lat, lon, name: '' };
   if (dest >= 0) pts.splice(dest, 0, p); else pts.push(p);
   renderPts(); schedCalc();
+  if (!$('#sheet').classList.contains('mid') && !$('#sheet').classList.contains('min')) setSheet('mid');
 }
 function renderPts() {
   const off = $('#fromMe').checked ? 1 : 0;
@@ -1225,6 +1291,8 @@ $('#q').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); search()
 $('#bClear').onclick = () => { pts = []; renderPts(); clearRoute(); };
 
 const MAN = new Set(['turn', 'end of road', 'fork', 'roundabout', 'rotary', 'roundabout turn', 'on ramp', 'off ramp', 'merge']);
+// «seguir» o «cambio de nombre» con giro fuerte también es girar en un cruce
+const isTurn = m => MAN.has(m.type) ? m.modifier !== 'straight' : (m.type === 'continue' || m.type === 'new name') && /^(left|right|sharp left|sharp right|uturn)$/.test(m.modifier || '');
 function manWords(m) {
   const d = { left: 'a la izquierda', right: 'a la derecha', 'slight left': 'ligeramente a la izquierda', 'slight right': 'ligeramente a la derecha', 'sharp left': 'cerrado a la izquierda', 'sharp right': 'cerrado a la derecha', uturn: 'cambio de sentido', straight: 'recto' }[m.mod] || '';
   switch (m.type) {
@@ -1255,7 +1323,7 @@ function routeToCur(rt, list) {
   const man = [], cross = []; let cum = 0;
   rt.legs.forEach((leg, li) => leg.steps.forEach(st => {
     const m = st.maneuver, last = li === rt.legs.length - 1;
-    if (MAN.has(m.type) && m.modifier !== 'straight') man.push({ lat: m.location[1], lon: m.location[0], sEst: cum, type: m.type, mod: m.modifier || '', exit: m.exit || 0 });
+    if (isTurn(m)) man.push({ lat: m.location[1], lon: m.location[0], sEst: cum, type: m.type, mod: m.modifier || '', exit: m.exit || 0 });
     if (m.type === 'arrive' && last) man.push({ lat: m.location[1], lon: m.location[0], sEst: cum, type: 'arrive', mod: '' });
     (st.intersections || []).forEach((x, k) => { if (k > 0 && (x.bearings || []).length >= 3) cross.push({ lat: x.location[1], lon: x.location[0], sEst: cum, sEnd: cum + st.distance }); });
     cum += st.distance;
